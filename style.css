@@ -1,7 +1,7 @@
 *{box-sizing:border-box} [hidden]{display:none!important}
 :root{color-scheme:dark;--ink:#f7f4e9;--gold:#ffcd64;--hint:#abc5bd;--rule:#34514a;--mint:#9be1be;--bg:#102923}
 body{background:var(--bg);color:var(--ink);margin:0;font:16px/1.52 "Segoe UI",system-ui,sans-serif}
-main{max-width:800px;margin:auto;padding:0 clamp(17px,4vw,36px) 60px}
+main{max-width:800px;margin:auto;padding:0 max(clamp(16px,4vw,36px),env(safe-area-inset-right)) calc(60px + env(safe-area-inset-bottom)) max(clamp(16px,4vw,36px),env(safe-area-inset-left))}
 header,nav,.row,.heading{display:flex;align-items:center;gap:14px}
 header{padding:24px 0;border-bottom:1px solid var(--rule)}
 header b{font-size:21px;letter-spacing:-.6px;line-height:1.15}
@@ -15,20 +15,22 @@ button:hover,a:hover{color:var(--gold)}
 .kicker,#notice,#warnings{color:var(--gold)}
 h1,h2{font-family:Georgia,serif;font-weight:400;letter-spacing:-.03em;line-height:1.1}
 h1{font-size:clamp(40px,8vw,58px);margin:10px 0 34px}
-h2{font-size:32px;margin:28px 0 10px}
+h2{font-size:32px;margin:28px 0 10px;overflow-wrap:anywhere}
 p{margin:10px 0;overflow-wrap:anywhere}
 input{display:block;width:100%;padding:13px 15px;background:#0a201b;border:1px solid #698880;border-radius:10px;margin:8px 0 16px}
 .primary{width:100%;padding:13px 20px;color:#102923;background:var(--gold);border-radius:10px}
 .primary:hover{background:#ffdf96;color:#102923}
+.primary:disabled{opacity:.6;cursor:default}
 #fresh{padding:14px 0 5px}
-nav{position:sticky;z-index:2;top:0;background:var(--bg);border-bottom:1px solid var(--rule);gap:26px}
+nav{position:sticky;z-index:2;top:0;background:var(--bg);border-bottom:1px solid var(--rule);gap:clamp(14px,4vw,26px)}
 nav button{min-height:50px;border-bottom:3px solid transparent;color:var(--hint)}
 nav [aria-pressed=true]{color:var(--gold);border-color:currentColor}
 .row{border-bottom:1px solid var(--rule);text-align:left;width:100%;padding:17px 0;justify-content:space-between}
-.row>div{min-width:0;overflow-wrap:anywhere}
+.row>div{min-width:0;flex:1;overflow-wrap:anywhere}
+.row strong,h2,article p{unicode-bidi:plaintext}
 .row small{margin-top:4px;font-weight:400}
-.row .side{font-size:14px;font-weight:500;color:var(--hint);flex-shrink:0}
-.row .active,.accent{color:var(--mint)}
+.row .side{font-size:14px;font-weight:500;color:var(--hint);flex-shrink:0;max-width:38%;text-align:right}
+.row .active,.accent,.row .accent{color:var(--mint)}
 .heading{justify-content:space-between;margin-top:12px}
 a{display:inline-flex;align-items:center;color:var(--gold);text-decoration:none}
 article{margin:20px 0}

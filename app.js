@@ -2,145 +2,299 @@
 const $=id=>document.getElementById(id)
 const node=(tag,text,cls)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el}
 const button=(text,fn,cls)=>{const el=node('button',text,cls);el.type='button';el.onclick=fn;return el}
+const setText=(id,text)=>{if($(id).textContent!==text)$(id).textContent=text}
 const date=t=>t?new Date(t).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'Time unavailable'
 const fmt=new Intl.NumberFormat()
-let snap,tab='Chats',selected='',filter='',active=true,last=Date.now(),generation=0,expiry,signature='',inflight=false
+const POLL=10000, IDLE=900000, STALE=300000
 const view=$('view')
+let snap,access,open,tab='Chats',filter='',offline=false,active=true,last=Date.now()
+// `generation` moves on every lock, so a reply that started before it can never fill the page again.
+let generation=0,abort=new AbortController(),polling=-1,deadline=0,expiry,leaving
+
+// The proof lives only in this tab. The cookie alone does not open anything.
+let proof=''
+try{proof=sessionStorage.getItem('relaydesk-proof')||''}catch{}
+function keepProof(value){
+ proof=value
+ try{if(value)sessionStorage.setItem('relaydesk-proof',value);else sessionStorage.removeItem('relaydesk-proof')}catch{}
+}
+
 for(const name of ['keydown','pointerdown','touchstart','wheel'])document.addEventListener(name,()=>{active=true;last=Date.now()},{passive:true})
-function clear(message=''){
- generation++;snap=null;selected='';filter='';signature='';tab='Chats'
+
+function wipe(message=''){
+ generation++;abort.abort();abort=new AbortController()
+ snap=access=open=undefined;filter='';tab='Chats';offline=false;deadline=0
  clearTimeout(expiry)
- $('password').value='';$('notice').textContent=message
+ $('password').value=''
  $('desk').hidden=$('lock').hidden=true;$('gate').hidden=false
- view.replaceChildren()
- for(const id of ['warnings','fresh','route'])$(id).textContent=''
+ view.replaceChildren();drawn.clear()
+ for(const id of ['warnings','fresh','route'])setText(id,'')
+ setText('notice',message);busy(false)
 }
-async function request(path,body){
- const headers={'X-RelayDesk':'1'}
- const options={headers,cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(12000)}
+function clear(message){keepProof('');wipe(message)}
+const busy=on=>{$('unlock').disabled=on}
+
+async function request(path,{body,version,key=proof,signal=abort.signal}={}){
+ const headers={'X-RelayDesk':'1'}, options={headers,cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(12000)])}
+ if(key)headers['X-RelayDesk-Proof']=key
+ if(version)headers['X-RelayDesk-Version']=version
  if(body){options.method='POST';headers['Content-Type']='application/json';options.body=JSON.stringify(body)}
- if(path==='/status'&&active){headers['X-Interaction']='1';active=false}
- const r=await fetch(path,options)
- if(!r.ok)throw Error(String(r.status))
- return r.json()
+ const acted=path==='/status'&&active
+ if(acted){headers['X-Interaction']='1';active=false}
+ try{
+ const r=await fetch(path,options), value=await r.json().catch(()=>undefined)
+ if(!r.ok||!value)throw Object.assign(Error('HTTP '+r.status),{status:r.status,retry:value?.retry})
+ return value
+ }catch(e){if(acted)active=true;throw e}
 }
-function row(name,detail,side='',fn){
- const box=fn?button('',fn,'row'):node('div','','row')
- const left=node('div');left.append(node('strong',name),node('small',detail))
- const right=node('span',side,'side')
- if(/running|working|active/i.test(side))right.classList.add('active')
+// Any refusal means this tab no longer has access. Returns true when it has been cleared.
+function refused(e){
+ if(e.status===401)clear('Session expired.')
+ else if(e.status===403)clear('Access refused. Check how you opened RelayDesk.')
+ else return false
+ return true
+}
+
+// Draws keyed blocks and touches only the ones that changed, so focus, scroll and selection survive a poll.
+const drawn=new Map()
+function draw(blocks){
+ const seen=new Set(), focus=[...drawn].find(([,d])=>d.el.contains(document.activeElement))?.[0]
+ const keys=blocks.map(({key})=>{let k=key;for(let n=1;seen.has(k);n++)k=key+'#'+n;seen.add(k);return k})
+ for(const [k,d] of drawn)if(!seen.has(k)){d.el.remove();drawn.delete(k)}
+ let at=view.firstChild
+ for(const [i,{sig='',make}] of blocks.entries()){
+ const k=keys[i];let d=drawn.get(k)
+ if(!d||d.sig!==sig){
+ const el=make()
+ if(d){if(at===d.el)at=el;d.el.replaceWith(el)}
+ d={sig,el};drawn.set(k,d)
+ }
+ if(d.el===at)at=at.nextSibling
+ else view.insertBefore(d.el,at)
+ }
+ if(focus&&!drawn.get(focus)?.el.contains(document.activeElement)){
+ const el=drawn.get(focus)?.el;(el?.matches('button,input')?el:el?.querySelector('button,input,a'))?.focus({preventScroll:true})
+ }
+}
+const text=(tag,value,cls)=>({key:tag+value,make:()=>node(tag,value,cls)})
+const title=value=>text('h2',value), note=value=>text('p',value,'note')
+function rowBlock(key,{name,lines,side='',live=false,open,act,meter}){
+ return {key,sig:JSON.stringify([name,lines,side,live,meter,!!act]),make:()=>{
+ const box=open?button('',open,'row'):node('div','','row'), left=node('div')
+ left.append(node('strong',name),...lines.filter(Boolean).map(x=>node('small',x)))
+ if(meter){const bar=node('meter');bar.max=100;bar.value=Math.min(100,meter.value);bar.setAttribute('aria-label',meter.label);left.append(bar)}
+ const right=act?button(side,act,'side accent'):node('span',side,'side')
+ if(live)right.classList.add('active')
  box.append(left,right);return box
+ }}
 }
-function lists(){
- const results=$('results');results.replaceChildren()
- const rows=snap.chats.filter(c=>c.title.toLowerCase().includes(filter.toLowerCase()))
- if(!rows.length)results.append(node('p','No matching chats.','note'))
- for(const c of rows)results.append(row(c.title,[c.source,date(c.at),c.status].filter(Boolean).join(' · '),'→',()=>{selected=c.id;signature='';window.scrollTo(0,0);render()}))
+
+const words={running:'Running',working:'Running',active:'Running',streaming:'Running','in progress':'Running',started:'Running',starting:'Starting',
+ pending:'Waiting',queued:'Waiting',waiting:'Waiting',completed:'Completed',complete:'Completed',done:'Completed',succeeded:'Completed',success:'Completed',
+ failed:'Failed',error:'Failed',errored:'Failed',stopped:'Stopped',cancelled:'Stopped',canceled:'Stopped',interrupted:'Stopped',aborted:'Stopped',quiet:'Quiet',idle:'Quiet',inactive:'Quiet',activity:'Recent activity'}
+// A state is only as good as its last report. An old or disconnected "running" is not shown as running now.
+function stateOf({status,at}){
+ const raw=String(status||'').replace(/[_-]+/g,' ').trim(), name=words[raw.toLowerCase()]||(raw?raw[0].toUpperCase()+raw.slice(1):'')
+ const busyNow=['Running','Starting','Waiting'].includes(name)
+ if(busyNow&&(offline||!at||snap.at-at>STALE))return {label:'Last seen '+name.toLowerCase(),live:false}
+ return {label:name,live:name==='Running'||name==='Starting'}
 }
-async function detail(){
- const id=selected,gen=generation,c=snap.chats.find(x=>x.id===id)
- if(!c){selected='';render();return}
- const data=await request('/chat/'+encodeURIComponent(id))
- if(gen!==generation||selected!==id)return
- const sig=JSON.stringify(data)
- if(sig===signature)return
- const first=!signature, bottom=window.scrollY+innerHeight>=document.documentElement.scrollHeight-90
- signature=sig
- const head=node('div','','heading')
- head.append(button('← All chats',()=>switchTo('Chats')))
- if(c.link&&/^https:\/\/app\.t3\.codes\/threads\//.test(c.link)){
- const a=node('a','Reply in T3 ↗');a.href=c.link;a.target='_blank';a.rel='noopener noreferrer';head.append(a)
+const period=m=>!m?'Limit':m===10080?'Weekly':m%1440===0?m/1440+(m===1440?' day':' days'):m<60?m+' minutes':Math.round(m/6)/10+(m===60?' hour':' hours')
+
+function chatBlocks(){
+ const rows=snap.chats.filter(c=>c.title.toLowerCase().includes(filter.trim().toLowerCase()))
+ return [title('Conversations'),{key:'search',make:()=>{
+ const search=node('input');search.type='search';search.placeholder='Search chat titles';search.value=filter;search.setAttribute('aria-label','Search chat titles')
+ search.oninput=()=>{filter=search.value;render()};return search
+ }},...rows.map(c=>rowBlock('chat:'+c.id,{name:c.title,lines:[[c.source,date(c.at),stateOf(c).label].filter(Boolean).join(' · ')],side:'→',open:()=>openChat(c.id)})),
+ ...(rows.length?[]:[note(snap.chats.length?'No matching chats.':'No chats yet.')])]
+}
+function detailBlocks(){
+ const blocks=[{key:'head',sig:open.link||'',make:()=>{
+ const head=node('div','','heading');head.append(button('← All chats',()=>switchTo('Chats')))
+ if(/^https:\/\/app\.t3\.codes\/threads\//.test(open.link||'')){const a=node('a','Reply in T3 ↗');a.href=open.link;a.target='_blank';a.rel='noopener noreferrer';head.append(a)}
+ return head
+ }},title(open.title)]
+ if(open.error)blocks.push(note(open.error))
+ const data=open.data
+ if(!data)return open.error?blocks:[...blocks,note('Opening chat…')]
+ if(data.localNewer)blocks.push(note('Newer messages are visible on this PC. Check the conversation in T3 before replying.'))
+ if(data.partial)blocks.push(note('Showing the recent part of this chat.'))
+ if(!data.messages.length)blocks.push(note('No text messages available.'))
+ for(const m of data.messages)blocks.push({key:'m:'+m.at+m.role,sig:m.text,make:()=>{
+ const own=m.role==='user',el=node('article',undefined,own?'you':'')
+ el.append(node('small',(own?'User':'Assistant')+' · '+date(m.at)),node('p',m.text));return el
+ }})
+ return [...blocks,{key:'back',make:()=>button('↑ Back to chat list',()=>switchTo('Chats'),'accent')}]
+}
+const groups={Codex:'Codex',Claude:'Claude',Subagents:'Subagents',Other:'Other assistants'}
+function activityBlocks(){
+ const blocks=[]
+ for(const [group,heading] of Object.entries(groups)){
+ const agents=snap.agents.filter(a=>a.group===group||(group==='Other'&&!Object.hasOwn(groups,a.group)))
+ if(!agents.length&&group==='Other')continue
+ blocks.push(title(heading))
+ if(!agents.length)blocks.push({...note('No recent records.'),key:'none:'+group})
+ for(const a of agents){
+ const s=stateOf(a)
+ blocks.push(rowBlock('agent:'+[group,a.name,a.detail],{name:a.name,lines:[a.detail,[date(a.at),a.tools.join(' · ')].filter(Boolean).join('  /  ')],side:s.label||'Unknown',live:s.live}))
+ }}
+ return blocks
+}
+function usageBlocks(){
+ const blocks=[title('Plan limits'),note('Last reported by Codex and Claude. These figures can lag behind account activity.')]
+ if(!snap.limits.length)blocks.push(note('No usage samples available.'))
+ for(const x of snap.limits){
+ const name=x.name+' · '+period(x.minutes), old=x.reset&&snap.at>=x.reset
+ blocks.push(rowBlock('limit:'+name,{name,lines:['Reported '+date(x.at),x.reset?(old?'Window ended ':'Resets ')+date(x.reset):'Reset time unavailable'],side:old?'Expired':x.used+'% used',meter:old?undefined:{value:x.used,label:name}}))
  }
- view.replaceChildren(head,node('h2',c.title))
- if(data.localNewer)view.append(node('p','Newer messages are visible on this PC. Check the conversation in T3 before replying.','note'))
- if(data.partial)view.append(node('p','Showing the recent part of this chat.','note'))
- if(!data.messages.length)view.append(node('p','No text messages available.','note'))
- for(const m of data.messages){
- const own=m.role==='user',el=node('article','',own?'you':'')
- el.append(node('small',(own?'User':'Assistant')+' · '+date(m.at)),node('p',m.text));view.append(el)
- }
- view.append(button('↑ Back to chat list',()=>switchTo('Chats'),'accent'))
- if(first||bottom)window.scrollTo(0,document.documentElement.scrollHeight)
+ blocks.push(title('T3 usage'),note('Cached totals across T3 sources, including cached input. These are token counts, not charges.'))
+ if(!snap.usage.length)blocks.push(note('No token totals available.'))
+ for(const u of snap.usage)blocks.push(rowBlock('usage:'+u.name,{name:u.name,lines:[u.from+' — '+u.to+' · Updated '+date(u.at)],side:fmt.format(u.tokens)}))
+ return blocks
 }
+const places={local:'This PC',private:'Private address'}
+const happened={signin:'Signed in',denied:'Incorrect password',limited:'Sign-in paused after repeated attempts',locked:'Locked',revoked:'Session signed out',expired:'Session expired',replaced:'Oldest session replaced',blocked:'Request blocked'}
+function accessBlocks(){
+ const blocks=[title('Signed-in sessions'),note('Each browser tab unlocks separately. Sign out anything you do not recognize, then replace the password on the PC.')]
+ if(access?.error)blocks.push(note(access.error))
+ if(!access?.sessions)return access?.error?blocks:[...blocks,note('Loading…')]
+ for(const s of access.sessions)blocks.push(rowBlock('session:'+s.ref,{name:s.device+(s.current?' · This tab':''),lines:[places[s.where]||'',"Signed in "+date(s.created)+' · Last used '+date(s.seen)],side:s.current?'Current':'Sign out',live:s.current,act:s.current?undefined:()=>revoke({ref:s.ref})}))
+ if(access.sessions.length>1)blocks.push({key:'others',make:()=>button('Sign out all others',()=>revoke({others:true}),'accent')})
+ blocks.push(title('Recent access'),note('Kept in memory on the PC and cleared when RelayDesk restarts.'))
+ for(const e of access.events)blocks.push(rowBlock('event:'+e.type+e.where,{name:(happened[e.type]||'Access event')+(e.count>1?' × '+fmt.format(e.count):''),lines:[places[e.where]||''],side:date(e.at)}))
+ return blocks
+}
+
 function render(){
  if(!snap)return
- for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-pressed',b.dataset.tab===tab)
- if(selected){
- if(!signature)view.replaceChildren(node('p','Opening chat…'))
- return detail().catch(error=>{
- if(error.message==='401')return clear('Session expired.')
- if(selected)view.replaceChildren(button('← All chats',()=>switchTo('Chats')),node('p','This chat is unavailable.'))
- })
- }
- if(tab==='Chats'){
- if(!$('results')){
- const search=node('input');search.type='search';search.placeholder='Search chat titles';search.value=filter;search.setAttribute('aria-label','Search chat titles')
- search.oninput=()=>{filter=search.value;lists()}
- const results=node('div');results.id='results'
- view.replaceChildren(node('h2','Conversations'),search,results)
- }
- lists();return
- }
- view.replaceChildren()
- if(tab==='Activity'){
- for(const group of ['Codex','Claude','Subagents']){
- const agents=snap.agents.filter(a=>a.group===group)
- view.append(node('h2',group))
- if(!agents.length)view.append(node('p','No recent records.','note'))
- for(const a of agents){
- const el=row(a.name,a.detail,a.status||'Unknown')
- el.firstChild.append(node('small',[date(a.at),a.tools.join(' · ')].filter(Boolean).join('  /  ')))
- view.append(el)
- }}
- }else{
- view.append(node('h2','Plan limits'),node('p','Last reported by Codex and Claude. These figures can lag behind account activity.','note'))
- if(!snap.limits.length)view.append(node('p','No usage samples available.'))
- for(const x of snap.limits){
- const period=x.minutes===10080?'Weekly':x.minutes/60+' hours',old=x.reset&&Date.now()>=x.reset
- const box=row(x.name+' · '+period,'Reported '+date(x.at),old?'Expired':x.used+'% used')
- if(!old){const bar=node('meter');bar.max=100;bar.value=x.used;bar.setAttribute('aria-label',x.name+' '+period);box.firstChild.append(bar)}
- box.firstChild.append(node('small',(old?'Window ended ':'Resets ')+date(x.reset)))
- view.append(box)
- }
- view.append(node('h2','T3 usage'),node('p','Cached totals across T3 sources, including cached input. These are token counts, not charges.','note'))
- for(const u of snap.usage)view.append(row(u.name,u.from+' — '+u.to+' · Updated '+date(u.at),fmt.format(u.tokens)))
- }
+ for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-pressed',String(b.dataset.tab===tab))
+ setText('warnings',snap.warnings.join(' · '))
+ setText('fresh',(offline?'Offline · ':'')+'Last checked '+(offline?date(snap.at):new Date(snap.at).toLocaleTimeString()))
+ setText('route',snap.privateUrl||'Local access only')
+ draw(open?detailBlocks():{Chats:chatBlocks,Activity:activityBlocks,Usage:usageBlocks,Access:accessBlocks}[tab]())
 }
-function switchTo(name){selected='';tab=name;signature='';window.scrollTo(0,0);render()}
-for(const b of document.querySelectorAll('nav button'))b.onclick=()=>switchTo(b.dataset.tab)
-async function refresh(){
- if(inflight||document.hidden)return
- const gen=generation;inflight=true
+function show(){$('gate').hidden=true;$('lock').hidden=false;$('desk').hidden=document.hidden}
+
+// Both keep what is already on screen when a poll fails. The version goes with the data, so the next poll repairs the page.
+async function loadChat(){
+ const chat=open,gen=generation
+ if(!chat)return
+ const first=!chat.data
  try{
- const fresh=await request('/status')
+ const fresh=await request('/chat/'+encodeURIComponent(chat.id),{version:chat.data?.version})
+ if(gen!==generation||open!==chat)return
+ if(!fresh.same)chat.data=fresh
+ chat.error=''
+ }catch(e){
+ if(gen!==generation||open!==chat||refused(e))return
+ if(e.status===404){chat.data=undefined;chat.error='This chat is no longer available.'}
+ else chat.error=chat.data?'Could not refresh this chat. Trying again shortly.':'This chat could not be opened. Trying again shortly.'
+ }
+ const bottom=scrollY+innerHeight>=document.documentElement.scrollHeight-90
+ render()
+ if(chat.data&&(first||bottom))scrollTo(0,document.documentElement.scrollHeight)
+}
+async function loadAccess(){
+ const gen=generation
+ try{
+ const fresh=await request('/access',{version:access?.version})
  if(gen!==generation)return
- snap=fresh
- $('gate').hidden=true;$('desk').hidden=$('lock').hidden=false
- $('warnings').textContent=snap.warnings.join(' · ')
- $('fresh').textContent='Last checked '+new Date(snap.at).toLocaleTimeString()
- $('route').textContent=snap.privateUrl||'Local access only'
- clearTimeout(expiry);expiry=setTimeout(()=>clear('Session expired.'),Math.max(0,snap.expires-Date.now()))
- await render()
+ access=fresh.same?{...access,error:''}:fresh
+ }catch(e){
+ if(gen!==generation||refused(e))return
+ access={...access,error:'Could not refresh sessions. Trying again shortly.'}
+ }
+ render()
+}
+async function revoke(body){
+ const gen=generation;let failed=''
+ try{await request('/revoke',{body})}catch(e){
+ if(gen!==generation||refused(e))return
+ if(e.status!==404)failed='Could not sign out that session. Try again.'
+ }
+ if(gen!==generation)return
+ await loadAccess()
+ if(failed&&gen===generation&&access){access={...access,error:failed};render()}
+}
+function openChat(id){
+ const c=snap.chats.find(x=>x.id===id);if(!c)return
+ open={id,title:c.title,link:c.link};render();scrollTo(0,0);loadChat()
+}
+function switchTo(name){open=undefined;tab=name;render();scrollTo(0,0);if(name==='Access')loadAccess()}
+
+function setDeadline(ms){
+ deadline=Date.now()+ms;clearTimeout(expiry)
+ expiry=setTimeout(()=>clear('Session expired.'),Math.max(0,ms))
+}
+// Timers pause while a device sleeps, so the clock is checked again before anything is shown.
+function lapsed(){
+ if(!snap||(Date.now()<deadline&&Date.now()-last<IDLE))return false
+ clear('Session expired.');return true
+}
+async function refresh(){
+ if(!proof||document.hidden||polling===generation||lapsed())return
+ const gen=polling=generation
+ try{
+ const fresh=await request('/status',{version:snap?.version})
+ if(gen!==generation)return
+ snap=fresh.same?{...snap,at:fresh.at}:fresh
+ offline=false;setDeadline(fresh.expiresIn)
+ const c=open&&snap.chats.find(x=>x.id===open.id)
+ if(c)Object.assign(open,{title:c.title,link:c.link})
+ setText('notice','');show();render()
+ if(open)await loadChat();else if(tab==='Access')await loadAccess()
+ }catch(e){
+ if(gen!==generation||refused(e))return
+ offline=true
+ if(snap)render();else setText('notice','Unable to reach the dashboard. Trying again shortly.')
+ }finally{if(polling===gen)polling=-1}
+}
+
+$('signin').onsubmit=async e=>{
+ e.preventDefault()
+ const password=$('password').value,gen=generation;$('password').value=''
+ setText('notice','Checking…');busy(true)
+ try{
+ // An unconfirmed logout is settled here: the server replaces the session that this proof names.
+ const old=leaving?.key||proof, done=await request('/login',{body:{password},key:old})
+ leaving=undefined
+ if(gen!==generation){leave(done.proof);return}
+ keepProof(done.proof);active=true;last=Date.now();setText('notice','')
+ await refresh()
  }catch(e){
  if(gen!==generation)return
- if(e.message==='401')clear(snap?'Session expired.':'')
- else if(!snap)$('notice').textContent='Unable to reach the dashboard.'
- else $('fresh').textContent='Offline · Last checked '+date(snap.at)
- }finally{inflight=false}
+ setText('notice',e.status===429?(e.retry>5?'Too many attempts. Wait '+Math.ceil(e.retry/60)+' min.':'Another sign-in is being checked. Try again.')
+ :e.status===401?'Incorrect password.':e.status===403?'Access refused. Check how you opened RelayDesk.':'Unable to sign in.')
+ }finally{if(gen===generation)busy(false)}
 }
-$('signin').onsubmit=async e=>{
- e.preventDefault();const pw=$('password').value;$('password').value=''
- $('notice').textContent='Checking…'
- try{await request('/login',{password:pw});active=true;last=Date.now();await refresh()}
- catch(e){$('notice').textContent=e.message==='429'?'Too many attempts. Wait 10 minutes.':e.message==='401'?'Incorrect password.':'Unable to sign in.'}
+
+// The screen is already clear when this runs. If the server cannot be reached it is told later, until the session would have ended anyway.
+async function leave(key){
+ const job=leaving={key,until:leaving?.key===key?leaving.until:Date.now()+IDLE}
+ try{await request('/logout',{body:{},key,signal:new AbortController().signal})}
+ catch(e){
+ if(e.status!==401&&leaving===job){if(!snap&&!proof)setText('notice','Locked here. The PC could not confirm it yet. Trying again shortly.');return}
+ }
+ if(leaving!==job)return
+ leaving=undefined
+ if(!snap&&!proof)setText('notice','Locked.')
 }
-$('lock').onclick=async()=>{clear('Locked.');try{await request('/logout',{})}catch{$('notice').textContent='Could not confirm logout. Close this browser and clear site data.'}}
+$('lock').onclick=()=>{const key=proof;clear('Locked.');if(key)leave(key)}
+for(const b of document.querySelectorAll('nav button'))b.onclick=()=>switchTo(b.dataset.tab)
 document.addEventListener('visibilitychange',()=>{
+ // Hidden first so the app switcher does not keep a readable preview.
  if(document.hidden){$('desk').hidden=true;return}
- if(snap&&(Date.now()-last>=900000||snap.expires<=Date.now()))clear('Session expired.')
- else if(snap)refresh()
+ if(lapsed())return
+ if(snap)show()
+ refresh()
 })
-window.addEventListener('pagehide',()=>clear())
+// Checked rather than assumed: this PC still reaches its own dashboard without a network.
+for(const name of ['online','offline'])window.addEventListener(name,()=>refresh())
+window.addEventListener('pagehide',()=>wipe())
 window.addEventListener('pageshow',e=>{if(e.persisted)refresh()})
-setInterval(()=>{if(snap&&!document.hidden)refresh()},10000)
+setInterval(()=>{
+ if(leaving){if(Date.now()<leaving.until)leave(leaving.key);else leaving=undefined}
+ refresh()
+},POLL)
 refresh()
