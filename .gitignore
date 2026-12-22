@@ -1,0 +1,15 @@
+# Deny by default. Only reviewed source belongs in this repository.
+*
+!/.gitignore
+!/.gitattributes
+!/*.md
+!/*.cjs
+!/*.js
+!/*.html
+!/*.css
+!/*.ps1
+!/package.json
+!/package-lock.json
+*.local.*
+*.private.*
+*.config.*

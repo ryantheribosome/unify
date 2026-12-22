@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#102923"><title>RelayDesk</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
+<body><main>
+<header><div class="mark" aria-hidden="true"></div><div><b>RelayDesk</b><small>Assistant dashboard</small></div><button hidden id="lock">Lock</button></header>
+<section id="gate"><div class="kicker">Private workspace</div><h1>Welcome back.</h1>
+<form id="signin"><label for="password">Dashboard password</label><input type="password" id="password" autocomplete="current-password" required maxlength="512" name="password">
+<button class="primary">Unlock</button></form><p id="notice" role="status"></p>
+<p class="note">Read chats, check usage and follow Codex and Claude. Replies open in T3 Code.</p></section>
+<section id="desk" hidden><div id="fresh" role="status"></div>
+<nav><button data-tab="Chats">Chats</button><button data-tab="Activity">Activity</button><button data-tab="Usage">Usage</button></nav>
+<div id="warnings"></div><div id="view"></div>
+<footer><span id="route"></span><br>Locks after 15 minutes of inactivity.</footer></section>
+</main></body></html>
