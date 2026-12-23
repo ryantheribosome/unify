@@ -1,6 +1,16 @@
-# RelayDesk
+# Unify
 
-RelayDesk is a read-only Windows dashboard for your local development assistants. It shows recent conversations, agent activity, usage samples, and signed-in browser sessions. A T3 chat can open in T3 for replies. RelayDesk cannot submit commands, start tasks, approve work or send messages.
+**A read-only dashboard for coding assistants on Windows**
+
+Choose a workspace to see recent Codex and T3 conversations, active jobs and usage in one place. Open a T3 chat in its original app to reply. The dashboard cannot send messages, approve work or start tasks.
+
+The source, launcher and desktop shortcut in this version use the name **RelayDesk**.
+
+## How it works
+
+- The [data layer](data.cjs) reads local history and filters conversations by workspace.
+- The [server](server.cjs) manages authenticated sessions and serves the [browser interface](app.js).
+- Remote access is off by default. Review the [security notes](SECURITY.md) before sharing access.
 
 ## Local setup
 
