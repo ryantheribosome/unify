@@ -1,0 +1,164 @@
+/* Agent network circles.
+   The 28px node is only the hit area and its transform belongs to the layout
+   script. The visible disc is the inner <i>, so all sizing and hover scaling
+   happens there. Status fills are mid-tones that hold 3:1 on both light and
+   dark surfaces; each status also has its own glyph:
+   live = open arc, wait = pause bars, done = check, error = cross. */
+
+.agent-map .am-node {
+  --am-bg: var(--background, Canvas);
+  --am-fg: var(--foreground, CanvasText);
+  --am-fill: color-mix(in srgb, var(--am-fg) 55%, var(--am-bg));
+  --am-mark: #fff;
+  --am-ring: transparent;
+  --am-size: 18px;
+
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  appearance: none;
+  background: none;
+  color: var(--am-fg);
+  font-size: 0;
+  line-height: 0;
+  cursor: default;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Disc: a background-coloured gap cuts it out of the links, then the ring. */
+.agent-map .am-node > i {
+  position: absolute;
+  inset: 0;
+  display: block;
+  box-sizing: border-box;
+  width: var(--am-size);
+  height: var(--am-size);
+  margin: auto;
+  border-radius: 50%;
+  background: var(--am-fill);
+  box-shadow:
+    0 0 0 1.5px var(--am-bg),
+    0 0 0 3px var(--am-ring);
+  pointer-events: none;
+  forced-color-adjust: none;
+  transition: scale 120ms ease-out, box-shadow 120ms ease-out;
+}
+
+/* Status */
+.agent-map .am-node.am-live { --am-fill: #2f7ae5; }
+.agent-map .am-node.am-wait { --am-fill: #cb8000; }
+.agent-map .am-node.am-done { --am-fill: #1f9d55; }
+.agent-map .am-node.am-error { --am-fill: #dc3c3c; }
+
+.agent-map .am-node:is(.am-live, .am-wait, .am-done, .am-error) > i::before,
+.agent-map .am-node.am-error > i::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  margin: auto;
+  border: 0 solid var(--am-mark);
+}
+
+.agent-map .am-node.am-live > i::before {
+  width: 9px;
+  height: 9px;
+  border-width: 2px;
+  border-right-color: transparent;
+  border-radius: 50%;
+  rotate: -45deg;
+}
+
+.agent-map .am-node.am-wait > i::before {
+  width: 6px;
+  height: 8px;
+  border-width: 0 2px;
+}
+
+.agent-map .am-node.am-done > i::before {
+  width: 5px;
+  height: 9px;
+  border-width: 0 2px 2px 0;
+  translate: 0 -1px;
+  rotate: 45deg;
+}
+
+.agent-map .am-node.am-error > i::before,
+.agent-map .am-node.am-error > i::after {
+  width: 2px;
+  height: 10px;
+  background: var(--am-mark);
+  rotate: 45deg;
+}
+
+.agent-map .am-node.am-error > i::after {
+  rotate: -45deg;
+}
+
+/* Lead: larger, with an orbit ring in its status colour. */
+.agent-map .am-node.am-lead {
+  --am-size: 21px;
+  --am-ring: var(--am-fill);
+}
+
+/* Person at the root: the largest disc, inverted neutral. */
+.agent-map .am-node.am-me {
+  --am-size: 25px;
+  --am-fill: var(--am-fg);
+  --am-ring: transparent;
+}
+
+.agent-map .am-node.am-me svg {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: block;
+  width: 15px;
+  height: 15px;
+  margin: auto;
+  fill: none;
+  stroke: var(--am-bg);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+  forced-color-adjust: none;
+}
+
+/* Interaction */
+.agent-map .am-node.am-chat {
+  cursor: pointer;
+}
+
+.agent-map .am-node.am-hot {
+  --am-ring: var(--am-fg);
+  z-index: 1;
+}
+
+.agent-map .am-node.am-hot > i {
+  scale: 1.06;
+}
+
+.agent-map .am-node.am-chat:active > i {
+  scale: 0.94;
+}
+
+/* Two-tone, so focus stays visible on any surface. */
+.agent-map .am-node:focus-visible {
+  z-index: 2;
+  outline: 2px solid var(--am-fg);
+  outline-offset: 0;
+  box-shadow: 0 0 0 3px var(--am-bg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-map .am-node > i {
+    transition: none;
+  }
+}
