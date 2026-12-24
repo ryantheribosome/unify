@@ -1,0 +1,307 @@
+.agent-map {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  height: 100%;
+  container-type: size;
+  container-name: agentmap;
+  --bg: var(--background);
+  --ink: var(--foreground);
+  --hint: var(--muted-foreground);
+  --rule: color-mix(in srgb, var(--foreground) 24%, var(--background));
+  --gold: light-dark(#0369a1, #7dd3fc);
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+
+  font-size: 14px;
+  line-height: 1.4;
+}
+.agent-map .am-view {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  overflow: clip;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.agent-map.am-dragging .am-view,
+.agent-map.am-dragging .am-node {
+  cursor: grabbing;
+}
+
+.agent-map .am-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.8;
+  background-image: radial-gradient(circle, var(--rule) 1.2px, transparent 1.7px);
+  -webkit-mask-image: radial-gradient(ellipse at center, #000 30%, transparent 78%);
+  mask-image: radial-gradient(ellipse at center, #000 30%, transparent 78%);
+}
+.agent-map .am-world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+}
+.agent-map .am-lines {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+.agent-map .am-lines path {
+  fill: none;
+  stroke: color-mix(in srgb, var(--foreground) 48%, var(--background));
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.agent-map .am-lines .am-trail {
+  stroke: var(--gold);
+  stroke-width: 2;
+}
+
+.agent-map .am-card {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  color: var(--ink);
+  max-height: calc(100vh - 16px);
+  z-index: 2;
+  width: max-content;
+  max-width: min(300px, calc(100vw - 16px));
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--hint);
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow: 0 10px 30px rgb(0 0 0/0.4);
+  /* Text never takes the pointer, so circles behind it stay within reach. Only buttons do. */
+  pointer-events: none;
+  overflow-wrap: anywhere;
+}
+.agent-map .am-card:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+.agent-map .am-info {
+  min-height: 0;
+  overflow: hidden;
+  padding: 8px 12px 4px;
+}
+/* The script puts the buttons on the edge beside the circle. Its INSET is this margin and border. */
+.agent-map .am-actions {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  align-self: center;
+  margin: 4px;
+}
+.agent-map .am-card[data-bar="top"] .am-actions {
+  order: -1;
+}
+.agent-map .am-card[data-bar="top"] .am-info {
+  padding: 4px 12px 8px;
+}
+.agent-map .am-card[data-align="start"] .am-actions {
+  align-self: flex-start;
+}
+.agent-map .am-card[data-align="end"] .am-actions {
+  align-self: flex-end;
+}
+.agent-map .am-card strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 13px;
+}
+.agent-map .am-card p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  overflow: hidden;
+  margin: 4px 0 0;
+  color: var(--ink);
+}
+.agent-map .am-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin-top: 8px;
+  color: var(--hint);
+  font-size: 13px;
+}
+.agent-map .am-empty {
+  position: absolute;
+  left: 18px;
+  bottom: 22px;
+  margin: 0;
+  color: var(--hint);
+  pointer-events: none;
+}
+.agent-map .am-tools {
+  position: absolute;
+  z-index: 1;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--bg);
+  overflow: hidden;
+}
+.agent-map .am-tools button {
+  min-width: 28px;
+  min-height: 28px;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--hint);
+  font:
+    500 12px/1 "Segoe UI",
+    system-ui,
+    sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.agent-map .am-tools button + button {
+  border-left: 1px solid var(--rule);
+}
+.agent-map .am-tools button:hover {
+  color: var(--gold);
+}
+.agent-map .am-tools button:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: -3px;
+  border-radius: 12px;
+}
+.agent-map .am-help {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .agent-map.am-glide .am-world {
+    transition: transform 0.2s ease-out;
+  }
+  .agent-map.am-glide .am-grid {
+    transition:
+      background-position 0.2s ease-out,
+      background-size 0.2s ease-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-map .am-node {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .agent-map .am-lines path {
+    stroke: CanvasText;
+  }
+  .agent-map .am-lines .am-trail {
+    stroke: Highlight;
+  }
+  .agent-map .am-live i {
+    forced-color-adjust: none;
+  }
+}
+
+.agent-map .am-card .am-preview {
+  color: var(--hint);
+  font-size: 12px;
+  -webkit-line-clamp: 3;
+  border-top: 1px solid var(--rule);
+  padding-top: 5px;
+}
+.agent-map .am-card p[hidden] {
+  display: none;
+}
+
+.agent-map [hidden] {
+  display: none;
+}
+.agent-map .am-tools {
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.agent-map:hover .am-tools,
+.agent-map:focus-within .am-tools {
+  opacity: 1;
+}
+.agent-map .am-empty {
+  font-size: 12px;
+  top: 12px;
+  bottom: auto;
+  left: 12px;
+}
+@container agentmap (width < 300px) or (height < 210px) {
+  .agent-map .am-tools,
+  .agent-map .am-empty {
+    display: none;
+  }
+}
+.dv-render-overlay-float .agent-map {
+  background: transparent;
+}
+.dv-render-overlay-float .agent-map :is(.am-grid, .am-tools, .am-empty) {
+  display: none;
+}
+.dv-render-overlay-float .agent-map .am-lines {
+  filter: drop-shadow(0 0 1px var(--background));
+}
+
+.agent-map .am-actions button {
+  pointer-events: auto;
+  min-width: 26px;
+  min-height: 26px;
+  margin: 0;
+  padding: 3px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--rule);
+  color: var(--ink);
+  background: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.agent-map .am-actions .am-dismiss {
+  padding: 0;
+  font-size: 15px;
+  line-height: 1;
+}
+.agent-map .am-actions button:hover {
+  background: var(--accent);
+}
+.agent-map .am-actions button:focus-visible {
+  outline: 2px solid var(--gold);
+}
+@media (pointer: coarse) {
+  .agent-map .am-actions button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}
