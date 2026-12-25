@@ -13,3 +13,4 @@
 *.local.*
 *.private.*
 *.config.*
+!/UnifyDesktop.cs

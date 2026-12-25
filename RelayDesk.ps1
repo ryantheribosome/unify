@@ -19,6 +19,7 @@ $lease=Join-Path $root 'route.lease'
 $pending=Join-Path $root 'cleanup.pending'
 $privateUri='http://127.0.0.1:49322'
 $entry=Join-Path $root 'server.cjs'
+$projectFile=Join-Path $root 'workspace.json'
 function Get-RelayDeskListeners {
  $tcp=[Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()
  if(!($tcp | Where-Object { $_.Port -in 49321,49322 })){return}
@@ -255,6 +256,54 @@ function Set-RelayDeskStartup {
  $link.Arguments='-NoProfile -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File "'+$PSCommandPath+'" -Action Start'
  $link.WorkingDirectory=$root;$link.Save()
 }
+# The list can only be changed here. The dashboard has no way to add a project.
+function Get-RelayDeskProjects {
+ $saved=[IO.File]::ReadAllText($projectFile)|ConvertFrom-Json
+ if($saved.projects){return @($saved.projects)}
+ if($saved.path){return @([pscustomobject]@{name=(Split-Path -Leaf $saved.path);path=$saved.path})}
+}
+function Save-RelayDeskProjects($Items){
+ $rows=@($Items|ForEach-Object {@{name=[string]$_.name;path=[string]$_.path}})
+ $temp=$projectFile+'.new'
+ [IO.File]::WriteAllText($temp,(@{projects=$rows}|ConvertTo-Json -Compress -Depth 4),$utf8)
+ Move-Item -LiteralPath $temp -Destination $projectFile -Force
+}
+function Add-RelayDeskProject([string]$Folder,[string]$Name){
+ $Folder=$Folder.Trim().Trim('"')
+ if(![IO.Path]::IsPathRooted($Folder) -or !(Test-Path -LiteralPath $Folder -PathType Container)){throw 'Enter the full path of an existing folder.'}
+ $full=(Resolve-Path -LiteralPath $Folder).ProviderPath
+ if($full -eq [IO.Path]::GetPathRoot($full)){throw 'Choose a project folder, not a whole drive.'}
+ $full=$full.TrimEnd('\')
+ $items=@(Get-RelayDeskProjects)
+ if(@($items|Where-Object {$_.path.TrimEnd('\') -eq $full}).Count){throw 'That project is already listed.'}
+ if($items.Count -ge 12){throw 'Remove a project first. The limit is 12.'}
+ if(!$Name.Trim()){$Name=Split-Path -Leaf $full}
+ $Name=$Name.Trim()
+ if($Name.Length -gt 48){$Name=$Name.Substring(0,48)}
+ if(@($items|Where-Object {$_.name -eq $Name}).Count){throw 'Another project has that name.'}
+ Save-RelayDeskProjects ($items+[pscustomobject]@{name=$Name;path=$full})
+}
+function Remove-RelayDeskProject([int]$Number){
+ $items=@(Get-RelayDeskProjects)
+ if($Number -lt 1 -or $Number -gt $items.Count){throw 'Choose a number from the list.'}
+ if($items.Count -eq 1){throw 'At least one project is needed.'}
+ $drop=$items[$Number-1]
+ Save-RelayDeskProjects @($items|Where-Object {$_ -ne $drop})
+}
+function Edit-RelayDeskProjects {
+ while($true){
+ Write-Host ''
+ Write-Host 'Projects shown in RelayDesk, including on your phone when private access is on:'
+ $n=0
+ foreach($p in @(Get-RelayDeskProjects)){$n++;Write-Host "$n   $($p.name)   $($p.path)"}
+ $pick=Read-Host 'A to add, a number to remove, Enter to go back'
+ if(!$pick){return}
+ try{
+ if($pick -eq 'A'){Add-RelayDeskProject (Read-Host 'Full folder path') (Read-Host 'Name to show, or Enter for the folder name')}
+ elseif($pick -match '^\d{1,2}$'){Remove-RelayDeskProject ([int]$pick)}
+ }catch{Write-Host $_.Exception.Message -ForegroundColor Yellow}
+ }
+}
 function Invoke-RelayDeskAction([string]$Choice){
  switch($Choice){
  'Init' {Start-RelayDeskServer}
@@ -286,7 +335,8 @@ while($true){
  Write-Host '3   Start private session     4   Stop and remove private access'
  Write-Host '5   Start at Windows sign-in  6   Remove automatic start'
  Write-Host '7   Replace password          8   Stop and revoke access'
- Write-Host '9   Open instructions         Q   Exit menu'
+ Write-Host '9   Open instructions         P   Choose projects'
+ Write-Host 'Q   Exit menu'
  $choice=Read-Host 'Choose'
  if($choice -eq 'Q'){break}
  try{
@@ -299,6 +349,7 @@ while($true){
  '6' {Invoke-RelayDeskAction 'NoAuto'}
  '7' {Invoke-RelayDeskAction 'Rotate'}
  '8' {Disable-RelayDeskPrivate}
+ 'P' {Edit-RelayDeskProjects}
  '9' {Start-Process notepad.exe -ArgumentList ('"'+(Join-Path $root 'README.md')+'"')}
  }
  }catch{Write-Host $_.Exception.Message -ForegroundColor Yellow}

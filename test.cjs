@@ -206,6 +206,15 @@ test('only known fields leave, versions skip unchanged bodies and sizes are capp
  const many=(await get('/chat/t1')).json();assert.equal(many.messages.length,100);assert.equal(many.messages[0].text,'m30')
 })
 
+test('session details are limited to known fields',async t=>{
+ const d=await desk(t), {h}=await d.local.login(), first=await d.local.call('/chat/t1',null,h), body=first.json()
+ assert(!first.raw.includes('PRIVATE-FIELD'));assert.deepEqual(Object.keys(body.info).sort(),['effort','max','model','project','started','tokens','used']);assert.deepEqual(Object.keys(body.agents[0]).sort(),['at','detail','name','status'])
+ assert.deepEqual((await d.local.call('/status',null,h)).json().projects,['Unify'])
+ d.state.details.set('t1',{messages:[],info:{model:['x'],used:'9',max:-1,tokens:NaN},agents:[null,'x',...Array(60).fill({name:'a'.repeat(500)})]})
+ const odd=(await d.local.call('/chat/t1',null,h)).json();assert.deepEqual(odd.info,{project:'',model:'',effort:'',used:0,max:0,tokens:0,started:0});assert.equal(odd.agents.length,40);assert.equal(odd.agents[0].name.length,100)
+ d.state.details.set('t1',{messages:[]});assert.deepEqual((await d.local.call('/chat/t1',null,h)).json().agents,[])
+})
+
 test('collector failure is generic and overlapping polls share one collection',async t=>{
  const d=await desk(t), {h}=await d.local.login();let release
  d.state.delay=new Promise(r=>release=r);const calls=d.state.calls, wait=[1,2,3].map(()=>d.local.call('/status',null,h))

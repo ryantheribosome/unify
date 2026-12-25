@@ -3,7 +3,7 @@ $ErrorActionPreference='Stop'
 $runtime=Join-Path $env:LOCALAPPDATA 'RelayDesk'
 $workspacePath=(Resolve-Path -LiteralPath $Workspace).ProviderPath
 if(!(Test-Path -LiteralPath $workspacePath -PathType Container) -or $workspacePath -eq [IO.Path]::GetPathRoot($workspacePath)){throw 'Choose one workspace directory.'}
-$files='app.js','index.html','style.css','server.cjs','data.cjs','collector.cjs','jobs.cjs','route-guard.cjs','SECURITY.md','README.md','RelayDesk.ps1'
+$files='app.js','index.html','style.css','server.cjs','data.cjs','collector.cjs','claude.cjs','jobs.cjs','route-guard.cjs','SECURITY.md','README.md','RelayDesk.ps1'
 foreach($file in $files){
  $item=Get-Item -LiteralPath (Join-Path $PSScriptRoot $file)
  if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Unexpected linked source.'}
@@ -27,7 +27,15 @@ foreach($file in $files){
  Copy-Item -LiteralPath $from -Destination $to -Force
  if((Get-FileHash -LiteralPath $from).Hash -ne (Get-FileHash -LiteralPath $to).Hash){throw "Copy verification failed for $file"}
 }
-[IO.File]::WriteAllText((Join-Path $runtime 'workspace.json'),(@{path=$workspacePath}|ConvertTo-Json -Compress),[Text.UTF8Encoding]::new($false))
+# Keep the projects chosen in the menu. Naming a workspace here starts the list again with only that one.
+$config=Join-Path $runtime 'workspace.json'
+$keep=$false
+if(!$PSBoundParameters.ContainsKey('Workspace') -and (Test-Path -LiteralPath $config)){$keep=@(([IO.File]::ReadAllText($config)|ConvertFrom-Json).projects).Where({$_}).Count -gt 0}
+if(!$keep){
+ $name=Split-Path -Leaf $workspacePath
+ if($workspacePath.TrimEnd('\') -eq $PSScriptRoot){$name='Unify'}
+ [IO.File]::WriteAllText($config,(@{projects=@(@{name=$name;path=$workspacePath})}|ConvertTo-Json -Compress -Depth 4),[Text.UTF8Encoding]::new($false))
+}
 $ps=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 if(!$NoShortcut){
  $link=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'RelayDesk.lnk'))

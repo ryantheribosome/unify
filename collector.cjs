@@ -8,7 +8,7 @@ if(!isMainThread){
  catch{parentPort.postMessage({id,failed:true})}
  })
 }else{
- function createCollector(fixtureRoot){
+ function createCollector(fixtureRoot,fixtureProjects){
  let thread,serial=0
  const pending=new Map()
  function stop(){
@@ -21,7 +21,7 @@ if(!isMainThread){
  for(const p of pending.values())if(p.chat===chat)return p.promise
  if(pending.size>=8)return Promise.reject(Error('Reader busy'))
  if(!thread){
- const w=new Worker(__filename,{workerData:{fixtureRoot},resourceLimits:{maxOldGenerationSizeMb:192}})
+ const w=new Worker(__filename,{workerData:{fixtureRoot,fixtureProjects},resourceLimits:{maxOldGenerationSizeMb:192}})
  thread=w
  w.on('error',()=>{if(thread===w)stop()})
  w.on('exit',()=>{if(thread===w)stop()})

@@ -6,13 +6,13 @@ const stamp=s=>Date.parse(s)||0
 const safeFile=p=>{
  try{const s=fs.lstatSync(p);return s.isFile()&&!s.isSymbolicLink()?s:null}catch{return null}
 }
-function parse(row,line,project,safe){
+function parse(row,line,projects,safe){
  let event
  try{event=JSON.parse(line.replace(/^\uFEFF/,''))}catch{return}
  if(event?.type==='system'&&event.subtype==='init'){
- const belongs=typeof event.cwd==='string'&&path.isAbsolute(event.cwd)&&path.relative(project,event.cwd)===''
- if(!belongs){row.accepted=false;row.rejected=true;return}
- row.accepted=true;row.model=safe(event.model)
+ const home=typeof event.cwd==='string'&&path.isAbsolute(event.cwd)?projects.find(p=>path.relative(p,event.cwd)===''):undefined
+ if(!home){row.accepted=false;row.rejected=true;return}
+ row.accepted=true;row.home=home;row.model=safe(event.model)
  }
  if(!row.accepted||row.rejected)return
  if(event?.type==='assistant'&&Array.isArray(event.message?.content)){
@@ -31,7 +31,8 @@ function parse(row,line,project,safe){
  row.limits.push({name:'Claude',minutes,used:Math.round(1000*v.utilization)/10,reset:v.resetsAt*1000,at})
  }}
 }
-function readJobs(dir,project,safe,stats={}){
+function readJobs(dir,projects,safe,stats={}){
+ const chosen=JSON.stringify(projects)
  stats.bytes=0
  if(!fs.existsSync(dir))return []
  const root=fs.lstatSync(dir)
@@ -51,9 +52,9 @@ function readJobs(dir,project,safe,stats={}){
  const out=[]
  for(const {file,stat,name} of selected){
  let row=cache.get(file)
- if(!row||row.project!==project||row.birth!==stat.birthtimeMs||row.ino!==stat.ino||stat.size<row.size||
+ if(!row||row.chosen!==chosen||row.birth!==stat.birthtimeMs||row.ino!==stat.ino||stat.size<row.size||
    (stat.size===row.size&&stat.mtimeMs!==row.at)){
- row={project,birth:stat.birthtimeMs,ino:stat.ino,at:0,size:0,pos:0,tools:[],limits:[],status:'Running',count:0}
+ row={chosen,birth:stat.birthtimeMs,ino:stat.ino,at:0,size:0,pos:0,tools:[],limits:[],status:'Running',count:0}
  cache.set(file,row)
  }
  if(row.rejected)continue
@@ -68,7 +69,7 @@ function readJobs(dir,project,safe,stats={}){
  if(!end&&read===WINDOW){row.rejected=true;continue}
  if(end){
  for(const line of buf.toString('utf8',0,end).split('\n')){
- if(line.trim())parse(row,line,project,safe)
+ if(line.trim())parse(row,line,projects,safe)
  if(row.rejected)break
  }
  row.pos+=end
@@ -83,7 +84,7 @@ function readJobs(dir,project,safe,stats={}){
  }
  if(row.pos<row.size)status='Indexing'
  else if(status==='Running'&&Date.now()-row.at>300000)status='Quiet'
- out.push({name:safe(name),status,at:row.at,count:row.count,model:row.model,tools:[...row.tools],limits:[...row.limits]})
+ out.push({name:safe(name),project:row.home,status,at:row.at,count:row.count,model:row.model,tools:[...row.tools],limits:[...row.limits]})
  }
  return out
 }

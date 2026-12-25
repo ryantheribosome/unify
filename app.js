@@ -7,7 +7,7 @@ const date=t=>t?new Date(t).toLocaleString(undefined,{month:'short',day:'numeric
 const fmt=new Intl.NumberFormat()
 const POLL=10000, IDLE=900000, STALE=300000
 const view=$('view')
-let snap,access,open,tab='Chats',filter='',offline=false,active=true,last=Date.now()
+let snap,access,open,tab='Chats',filter='',only='',offline=false,active=true,last=Date.now()
 // `generation` moves on every lock, so a reply that started before it can never fill the page again.
 let generation=0,abort=new AbortController(),polling=-1,deadline=0,expiry,leaving
 
@@ -23,7 +23,7 @@ for(const name of ['keydown','pointerdown','touchstart','wheel'])document.addEve
 
 function wipe(message=''){
  generation++;abort.abort();abort=new AbortController()
- snap=access=open=undefined;filter='';tab='Chats';offline=false;deadline=0
+ snap=access=open=undefined;filter=only='';tab='Chats';offline=false;deadline=0
  clearTimeout(expiry)
  $('password').value=''
  $('desk').hidden=$('lock').hidden=true;$('gate').hidden=false
@@ -101,24 +101,46 @@ function stateOf({status,at}){
 }
 const period=m=>!m?'Limit':m===10080?'Weekly':m%1440===0?m/1440+(m===1440?' day':' days'):m<60?m+' minutes':Math.round(m/6)/10+(m===60?' hour':' hours')
 
+// Project names only appear once there is more than one to tell apart.
+const many=()=>snap.projects.length>1
+function projectBlock(){
+ return {key:'projects',sig:JSON.stringify([snap.projects,only]),make:()=>{
+ const bar=node('div','','chips');bar.setAttribute('role','group');bar.setAttribute('aria-label','Project')
+ for(const name of ['',...snap.projects]){const b=button(name||'All',()=>{only=name;render()});b.setAttribute('aria-pressed',String(only===name));bar.append(b)}
+ return bar
+ }}
+}
 function chatBlocks(){
- const rows=snap.chats.filter(c=>c.title.toLowerCase().includes(filter.trim().toLowerCase()))
- return [title('Conversations'),{key:'search',make:()=>{
+ if(!many()||!snap.projects.includes(only))only=''
+ const rows=snap.chats.filter(c=>(!only||c.project===only)&&c.title.toLowerCase().includes(filter.trim().toLowerCase()))
+ return [title('Conversations'),...(many()?[projectBlock()]:[]),{key:'search',make:()=>{
  const search=node('input');search.type='search';search.placeholder='Search chat titles';search.value=filter;search.setAttribute('aria-label','Search chat titles')
  search.oninput=()=>{filter=search.value;render()};return search
- }},...rows.map(c=>rowBlock('chat:'+c.id,{name:c.title,lines:[[c.source,date(c.at),stateOf(c).label].filter(Boolean).join(' · ')],side:'→',open:()=>openChat(c.id)})),
+ }},...rows.map(c=>rowBlock('chat:'+c.id,{name:c.title,lines:[[many()&&c.project,c.source,date(c.at),stateOf(c).label].filter(Boolean).join(' · ')],side:'→',open:()=>openChat(c.id)})),
  ...(rows.length?[]:[note(snap.chats.length?'No matching chats.':'No chats yet.')])]
 }
+// Only what the assistant's own records report. A missing value is left out instead of shown as zero.
+function infoBlocks({info,agents}){
+ const fact=(name,value,meter)=>value?[rowBlock('fact:'+name,{name,lines:[],side:value,meter})]:[]
+ const share=info.max?Math.round(100*info.used/info.max):0
+ const blocks=[title('Session info'),...fact('Project',info.project),...fact('Model',[info.model,info.effort].filter(Boolean).join(' · ')),...fact('Started',info.started&&date(info.started)),
+ ...fact('Context in use',info.used&&(info.max?fmt.format(info.used)+' of '+fmt.format(info.max)+' ('+share+'%)':fmt.format(info.used)+' tokens'),info.max?{value:share,label:'Context in use'}:undefined),
+ ...fact('Total tokens',info.tokens&&fmt.format(info.tokens)),...(info.tokens?[note('A token count, not a charge.')]:[]),title('Subagents')]
+ if(!agents.length)blocks.push(note('None recorded for this chat.'))
+ for(const a of agents){const s=stateOf(a);blocks.push(rowBlock('sub:'+a.name,{name:a.name,lines:[a.detail,date(a.at)],side:s.label||'Unknown',live:s.live}))}
+ return blocks
+}
 function detailBlocks(){
- const blocks=[{key:'head',sig:open.link||'',make:()=>{
- const head=node('div','','heading');head.append(button('← All chats',()=>switchTo('Chats')))
+ const blocks=[{key:'head',sig:JSON.stringify([open.link,!!open.info]),make:()=>{
+ const head=node('div','','heading');head.append(button('← All chats',()=>switchTo('Chats')),button(open.info?'Messages':'Session info',()=>{open.info=!open.info;render();scrollTo(0,open.info?0:document.documentElement.scrollHeight)}))
  if(/^https:\/\/app\.t3\.codes\/threads\//.test(open.link||'')){const a=node('a','Reply in T3 ↗');a.href=open.link;a.target='_blank';a.rel='noopener noreferrer';head.append(a)}
  return head
  }},title(open.title)]
  if(open.error)blocks.push(note(open.error))
  const data=open.data
  if(!data)return open.error?blocks:[...blocks,note('Opening chat…')]
- if(data.localNewer)blocks.push(note('Newer messages are visible on this PC. Check the conversation in T3 before replying.'))
+ if(open.info)return [...blocks,...infoBlocks(data)]
+ if(data.localNewer)blocks.push(note('Showing the T3 conversation. Newer local activity is kept separate.'))
  if(data.partial)blocks.push(note('Showing the recent part of this chat.'))
  if(!data.messages.length)blocks.push(note('No text messages available.'))
  for(const m of data.messages)blocks.push({key:'m:'+m.at+m.role,sig:m.text,make:()=>{
@@ -137,7 +159,7 @@ function activityBlocks(){
  if(!agents.length)blocks.push({...note('No recent records.'),key:'none:'+group})
  for(const a of agents){
  const s=stateOf(a)
- blocks.push(rowBlock('agent:'+[group,a.name,a.detail],{name:a.name,lines:[a.detail,[date(a.at),a.tools.join(' · ')].filter(Boolean).join('  /  ')],side:s.label||'Unknown',live:s.live}))
+ blocks.push(rowBlock('agent:'+[group,a.name,a.detail],{name:a.name,lines:[a.detail,[many()&&a.project,date(a.at),a.tools.join(' · ')].filter(Boolean).join('  /  ')],side:s.label||'Unknown',live:s.live}))
  }}
  return blocks
 }
@@ -193,7 +215,7 @@ async function loadChat(){
  }
  const bottom=scrollY+innerHeight>=document.documentElement.scrollHeight-90
  render()
- if(chat.data&&(first||bottom))scrollTo(0,document.documentElement.scrollHeight)
+ if(chat.data&&!chat.info&&(first||bottom))scrollTo(0,document.documentElement.scrollHeight)
 }
 async function loadAccess(){
  const gen=generation

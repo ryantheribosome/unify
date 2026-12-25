@@ -38,7 +38,8 @@ const count=(page,selector,n)=>page.waitForFunction(([s,n])=>document.querySelec
 for(const width of [320,375,1280])test('every view fits and works at '+width+' px',async t=>{
  const d=await desk(t,{width}), {page,click,unlock,gone,fits}=await d.tab()
  await fits('gate');await unlock();await fits('chats')
- await page.getByRole('button',{name:/Build the importer/}).click();await count(page,'article',2);await fits('chat')
+ await page.getByRole('button',{name:/Build the importer/}).click();await count(page,'article',2);await fits('chat');assert.equal(await page.getByText('Showing the T3 conversation. Newer local activity is kept separate.').count(),1)
+ await click('Session info');await page.getByText('50,000 of 200,000 (25%)').waitFor();await count(page,'article',0);await fits('info');await click('Messages');await count(page,'article',2)
  assert.equal(await page.getByRole('link',{name:/Reply in T3/}).count(),1)
  await click('← All chats');await page.getByPlaceholder('Search chat titles').fill('odd');await count(page,'#view .row',1)
  await click('Activity');await page.getByRole('heading',{name:'Other assistants'}).waitFor();await fits('activity')
@@ -69,6 +70,25 @@ test('states and attribution are honest',async t=>{
  assert.deepEqual(under,{Codex:'Codex','Claude · T3':'Claude',Scout:'Subagents',Helper:'Other assistants',Mystery:'Other assistants'})
  d.state.fail=true;await poll();await page.getByText(/^Offline/).waitFor();assert.equal(await side('Importer').textContent(),'Last seen running')
  d.state.fail=false;await poll();await page.waitForFunction(()=>!document.querySelector('#fresh').textContent.startsWith('Offline'));assert.equal(await side('Importer').textContent(),'Running')
+})
+
+test('session info shows what is known and nothing else',async t=>{
+ const d=await desk(t), {page,unlock,click,poll}=await d.tab();await unlock();await page.getByText('Build the importer').click();await click('Session info')
+ const side=name=>page.locator('.row',{has:page.locator('strong',{hasText:name})}).first().locator('.side').textContent()
+ assert.equal(await side('Model'),'sample-model · high');assert.equal(await side('Total tokens'),'1,234,567');assert.equal(await side('Reader'),'Running')
+ await page.locator('.row strong',{hasText:'onerror'}).waitFor();assert.equal(await page.locator('#view img').count(),0)
+ d.state.details.get('t1').agents[0].status='completed';await poll();await page.waitForFunction(()=>[...document.querySelectorAll('.row')].find(r=>r.textContent.startsWith('Reader'))?.querySelector('.side').textContent==='Completed')
+ await click('← All chats');await page.locator('.row',{hasText:'Odd identifier'}).click();await click('Session info');await page.getByText('None recorded for this chat.').waitFor()
+ assert.equal(await page.locator('.row').count(),0,'missing values are left out')
+})
+
+test('projects can be told apart and filtered',async t=>{
+ const d=await desk(t,{width:320}), {page,unlock,click,poll,fits}=await d.tab();await unlock();assert.equal(await page.locator('.chips').count(),0,'one project needs no filter')
+ d.state.snapshot.projects=['Unify','A project with a rather long name for a phone'];d.state.snapshot.chats[0].project=d.state.snapshot.projects[1];await poll();await page.locator('.chips').waitFor();await fits('projects')
+ await click(d.state.snapshot.projects[1]);await count(page,'#view .row',1);assert.match(await page.locator('#view .row').textContent(),/Build the importer.*A project with/)
+ await click('Activity');await click('Chats');await count(page,'#view .row',1)
+ // Removing the selected project on the PC goes back to everything that is left.
+ d.state.snapshot.projects=['Unify'];d.state.snapshot.chats.shift();await poll();await count(page,'#view .row',14);assert.equal(await page.locator('.chips').count(),0)
 })
 
 test('polls touch only what changed',async t=>{

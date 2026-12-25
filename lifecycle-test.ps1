@@ -39,6 +39,23 @@ try{
  Assert-Test (Test-OurServe @{Foreground=@{a=$sample}|ConvertTo-Json -Depth 12|ConvertFrom-Json} 'host.net.ts.net:8443') 'Foreground status'
  $sample | Add-Member -NotePropertyName AllowFunnel -NotePropertyValue ([pscustomobject]@{'host.net.ts.net:8443'=$true})
  Assert-Test (!(Test-OurServe $sample 'host.net.ts.net:8443')) 'Funnel must be rejected'
+ $one=(New-Item -ItemType Directory -Path (Join-Path $testRoot 'one')).FullName
+ $two=(New-Item -ItemType Directory -Path (Join-Path $testRoot 'two')).FullName
+ [IO.File]::WriteAllText($projectFile,(@{path=$one}|ConvertTo-Json -Compress))
+ Assert-Test ((Get-RelayDeskProjects).name -eq 'one') 'Earlier project format was not read'
+ Add-RelayDeskProject ('"'+$two+'\"') ''
+ $saved=[IO.File]::ReadAllText($projectFile)|ConvertFrom-Json
+ Assert-Test ($saved.projects.Count -eq 2 -and $saved.projects[1].path -eq $two -and $saved.projects[1].name -eq 'two') 'Project was not saved'
+ foreach($bad in 'one','C:\',$two,(Join-Path $testRoot 'absent')){
+ $failed=$false
+ try{Add-RelayDeskProject $bad 'other'}catch{$failed=$true}
+ Assert-Test $failed "Unsuitable project was accepted: $bad"
+ }
+ Remove-RelayDeskProject 1
+ $failed=$false
+ try{Remove-RelayDeskProject 1}catch{$failed=$true}
+ $saved=[IO.File]::ReadAllText($projectFile)|ConvertFrom-Json
+ Assert-Test ($failed -and @($saved.projects).Count -eq 1 -and $saved.projects[0].path -eq $two) 'Project removal is wrong'
  Start-RelayDeskServer
  $old=Get-TestLogin
  $headers=@{'X-RelayDesk'='1';Origin=$uri}
@@ -75,7 +92,7 @@ try{
  Assert-Test $failed 'Failed to flag foreign listener'
  Assert-Test $probe.Server.IsBound 'Foreign process was affected'
  }finally{$probe.Stop()}
- Write-Output 'Passed: route identity, public rejection, rotation and real session revocation, corrupt/stale/missing PID, missing route, interrupted cleanup, startup refusal and foreign listener.'
+ Write-Output 'Passed: project list, route identity, public rejection, rotation and real session revocation, corrupt/stale/missing PID, missing route, interrupted cleanup, startup refusal and foreign listener.'
 }finally{
  if($root -eq $testRoot){
  Stop-VerifiedServer

@@ -24,9 +24,10 @@ const replyLink=/^https:\/\/app\.t3\.codes\/threads\/[\w-]{1,80}\/[\w.%-]{1,480}
 const validId=id=>typeof id==='string'&&id.length>0&&id.length<=200&&id.isWellFormed()&&!/[\u0000-\u001f\u007f]/.test(id)
 function shapeSnapshot(s){
  return {
+ projects:(Array.isArray(s.projects)?s.projects:[]).slice(0,12).map(x=>label(x,48)).filter(Boolean),
  warnings:(Array.isArray(s.warnings)?s.warnings:[]).slice(0,10).map(x=>label(x)).filter(Boolean),
- chats:list(s.chats,200).filter(c=>validId(c.id)).map(c=>({id:c.id,at:number(c.at),title:label(c.title)||'Untitled chat',source:label(c.source,48),link:replyLink.test(c.link)?c.link:'',status:label(c.status,48)})),
- agents:list(s.agents,200).map(a=>({name:label(a.name,100)||'Unnamed',group:groups.includes(a.group)?a.group:'Other',detail:label(a.detail),status:label(a.status,48),at:number(a.at),tools:(Array.isArray(a.tools)?a.tools:[]).slice(0,4).map(x=>label(x,48)).filter(Boolean)})),
+ chats:list(s.chats,200).filter(c=>validId(c.id)).map(c=>({id:c.id,at:number(c.at),title:label(c.title)||'Untitled chat',source:label(c.source,48),project:label(c.project,48),link:replyLink.test(c.link)?c.link:'',status:label(c.status,48)})),
+ agents:list(s.agents,200).map(a=>({name:label(a.name,100)||'Unnamed',group:groups.includes(a.group)?a.group:'Other',detail:label(a.detail),project:label(a.project,48),status:label(a.status,48),at:number(a.at),tools:(Array.isArray(a.tools)?a.tools:[]).slice(0,4).map(x=>label(x,48)).filter(Boolean)})),
  limits:list(s.limits,20).map(x=>({name:label(x.name,48),minutes:number(x.minutes),used:number(x.used),reset:number(x.reset),at:number(x.at)})),
  usage:list(s.usage,20).map(x=>({name:label(x.name,48),tokens:number(x.tokens),from:label(x.from,10),to:label(x.to,10),at:number(x.at)}))
  }
@@ -41,7 +42,10 @@ function shapeChat(d){
  if(size>CHAT_BYTES)break
  messages.unshift(m)
  }
- return {messages,partial:!!d.partial||messages.length<all.length,localNewer:!!d.localNewer}
+ const i=d.info&&typeof d.info==='object'?d.info:{}
+ return {messages,partial:!!d.partial||messages.length<all.length,localNewer:!!d.localNewer,
+ info:{project:label(i.project,48),model:label(i.model,64),effort:label(i.effort,24),used:number(i.used),max:number(i.max),tokens:number(i.tokens),started:number(i.started)},
+ agents:list(d.agents,40).map(a=>({name:label(a.name,100)||'Subagent',detail:label(a.detail),status:label(a.status,48),at:number(a.at)}))}
 }
 
 // A coarse name so sessions can be told apart. The raw browser string is never kept.
